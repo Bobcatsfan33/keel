@@ -24,6 +24,29 @@ model.
 > maturity. Every capability claim below is backed by a test or benchmark in CI; if it
 > isn't proven, it isn't claimed.
 
+## See it (no API key, under 2 minutes)
+
+```console
+$ pip install keel
+$ python -m examples.crash_resume_demo
+
+KEEL — crash/resume signature demo
+
+  clean run cost ............. $0.001000
+  crashed after 'research' commits (a kill before step.completed)
+  resumed in a fresh runtime: 3 model calls on resume (research replayed from the log, not re-issued)
+  cost after resume .......... $0.001000
+
+  cost-of-resume == clean-run cost?  PASS ✅
+  (the completed model call was replayed from the log and never re-billed)
+```
+
+A 4-step agent makes billed model calls, "crashes" mid-run, and resumes in a fresh
+runtime — the completed call is replayed from the log (cost unchanged) and only the
+remaining work executes. The cost equality is a **checked assertion**, gated in CI
+(`tests/chaos/test_crash_resume_demo.py`), not a screenshot. Browse the same run in the
+viewer: `keel view`.
+
 ## The two capabilities
 
 1. **Durability you can see.** Kill the process mid-run and resume in a fresh process:
