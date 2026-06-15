@@ -67,6 +67,8 @@ class Runner:
         tenant_budget: Optional[Budget] = None,
         price_table: Any = None,
         seed: int = 0,
+        clock: Optional[Clock] = None,
+        ids: Optional[IdGen] = None,
     ) -> "Runner":
         if in_memory:
             store: EventStore = MemoryEventStore()
@@ -81,7 +83,8 @@ class Runner:
         handlers = default_handlers(model=model, completer=completer, router=router,
                                     gateway=gateway, price_table=price_table)
         return cls(store=store, catalog=catalog, blobs=blobs, handlers=handlers,
-                   clock=SystemClock(), ids=UlidIdGen(), rng=SeededRng(seed),
+                   clock=clock or SystemClock(), ids=ids or UlidIdGen(),
+                   rng=SeededRng(seed),
                    budget=budget or Budget.default(), redactor=redactor or Redactor(),
                    otel=otel, listeners=listeners, tenant=tenant,
                    tenant_budget=tenant_budget)

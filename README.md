@@ -52,9 +52,11 @@ viewer: `keel view`.
 1. **Durability you can see.** Kill the process mid-run and resume in a fresh process:
    completed model/tool calls are replayed from the log (cost unchanged) and only the
    remaining work executes. Replay is byte-identical for the recorded run.
-2. **Any recorded run is a regression test.** `keel test record` snapshots a run as a
-   versioned baseline; `keel test` re-drives it on every PR and fails on routing,
-   cost, or output divergence.
+2. **Any recorded run is a regression test.** `keel regress record` freezes a run into a
+   self-contained bundle (graph + event log + blobs); a GitHub Action replays it
+   byte-identically on every PR — with no API key — and blocks the merge on determinism
+   or behavioural drift. KEEL dogfoods this on its own runs. See
+   [docs/REGRESSION.md](docs/REGRESSION.md).
 
 Supporting features — explicit per-run **budgets**, **OTel** GenAI export, an
 **out-of-process tool sandbox**, **policy + RBAC**, and a **hash-chained audit
