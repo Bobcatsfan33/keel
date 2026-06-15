@@ -9,6 +9,7 @@
     keel diff <run_a> <run_b> show where two runs diverge (prompt/route/cost)
     keel simulate <file.py>   estimate a graph's cost before running it
     keel test record <run_id> scaffold an eval case from a recorded run
+    keel regress run --suite <dir>  replay recorded runs as regression tests (CI gate)
     keel audit export <run_id> emit a self-contained run bundle
     keel view                 launch the trace viewer
 """
@@ -252,6 +253,62 @@ async def _test_record(args: argparse.Namespace) -> int:
     return 0
 
 
+async def cmd_regress(args: argparse.Namespace) -> int:
+    """Replay-as-a-test: capture a recorded run into a portable regression bundle, or
+    check a directory of bundles (byte-identical replay + optional eval case)."""
+    from .services.regression import (RegressionBundle, capture_bundle, run_suite)
+    from .services.regression_junit import to_junit
+    from .services.evals import EvalCase
+    if args.action == "record":
+        if not args.run_id:
+            _die("usage: keel regress record <run_id> [--out file] [--case eval.json]")
+        runner = await _runner(args)
+        try:
+            graph_json = await runner.catalog.get_graph(args.run_id)
+            if graph_json is None:
+                _die(f"unknown run '{args.run_id}'")
+            graph = Graph.model_validate_json(graph_json)
+            events = await runner.read_events(args.run_id)
+        finally:
+            await runner.close()
+        case = None
+        if args.case:
+            case = EvalCase.model_validate_json(Path(args.case).read_text())
+        bundle = capture_bundle(bundle_id=args.bundle_id or args.run_id,
+                                run_id=args.run_id, graph=graph, events=events,
+                                blobs=runner.blobs, eval_case=case)
+        out = Path(args.out or f"regression_{args.run_id}.json")
+        out.write_text(bundle.model_dump_json(indent=2))
+        print(f"wrote regression bundle -> {out} "
+              f"({len(bundle.events)} events, {len(bundle.blobs)} blobs"
+              f"{', +eval case' if case else ''})")
+        return 0
+    if args.action == "run":
+        suite = Path(args.suite or "tests/regression/suite")
+        files = sorted(suite.glob("*.json")) if suite.is_dir() else [suite]
+        bundles = []
+        for f in files:
+            try:
+                bundles.append(RegressionBundle.model_validate_json(f.read_text()))
+            except Exception:  # noqa: BLE001 — skip non-bundle json
+                continue
+        if not bundles:
+            _die(f"no regression bundles found in {suite}")
+        report = await run_suite(bundles, n_flake=args.flake)
+        if args.junit:
+            Path(args.junit).write_text(to_junit(report))
+            print(f"wrote JUnit -> {args.junit}")
+        for f in report["findings"]:
+            mark = "REGRESSED" if f["bundle_id"] in report["regressed"] else (
+                "flaky" if f["bundle_id"] in report["flaky"] else "ok")
+            detail = f["replay_detail"] if not f["replay_identical"] else f.get("eval_detail", "")
+            print(f"  [{mark:>9}] {f['bundle_id']}  {detail}")
+        print(f"regression: {report['passed']}/{report['total']} passed, "
+              f"{len(report['regressed'])} regressed, flaky={report['flaky']}")
+        return 0 if not report["regressed"] else 1
+    _die("usage: keel regress record <run_id> | keel regress run --suite <dir>")
+
+
 async def cmd_migrate(args: argparse.Namespace) -> int:
     from .substrate.events import SCHEMA_VERSION
     from .substrate.upcast import UnreadableEvent
@@ -438,6 +495,18 @@ def build_parser() -> argparse.ArgumentParser:
     p_test.add_argument("--flake", type=int, default=3, help="runs per case (flake detection)")
     _add_store_args(p_test)
     p_test.set_defaults(func=cmd_test, _async=True)
+
+    p_reg = sub.add_parser("regress", help="replay recorded runs as regression tests")
+    p_reg.add_argument("action", choices=["record", "run"])
+    p_reg.add_argument("run_id", nargs="?", default=None)
+    p_reg.add_argument("--out", default=None)
+    p_reg.add_argument("--bundle-id", dest="bundle_id", default=None)
+    p_reg.add_argument("--case", default=None, help="eval case json to embed (record)")
+    p_reg.add_argument("--suite", default=None, help="dir of regression bundle .json files")
+    p_reg.add_argument("--junit", default=None, help="write JUnit XML to this path")
+    p_reg.add_argument("--flake", type=int, default=3, help="eval runs per bundle")
+    _add_store_args(p_reg)
+    p_reg.set_defaults(func=cmd_regress, _async=True)
 
     p_aud = sub.add_parser("audit", help="export/verify a tamper-evident run bundle")
     p_aud.add_argument("action", choices=["export", "verify"])
