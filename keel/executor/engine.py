@@ -8,6 +8,7 @@ from ..substrate.tracebus import TraceBus
 from ..substrate.store.base import EventStore
 from ..kir.schema import Graph, Node, NodeType
 from .state import RunState
+from .effects import EffectLedger
 
 
 class RetryableError(Exception):
@@ -42,7 +43,8 @@ class RunContext:
 
     def __init__(self, run_id: str, clock: Clock, ids: IdGen, rng: Rng,
                  blobs: BlobStore, bus: TraceBus, state: RunState,
-                 scope: Optional[str] = None, budgeter: Optional["SpendMeter"] = None) -> None:
+                 scope: Optional[str] = None, budgeter: Optional["SpendMeter"] = None,
+                 ledger: Optional["EffectLedger"] = None) -> None:
         self.run_id = run_id
         self.clock = clock
         self.ids = ids
@@ -55,6 +57,9 @@ class RunContext:
         # flows through — this emit — so there is no path (retries, crew regions)
         # that can spend without being counted. None disables metering.
         self.budgeter = budgeter
+        # The effect ledger replays committed model/tool calls on resume instead of
+        # re-issuing them (side-effect-once). Empty on a fresh run.
+        self.ledger = ledger
 
     def scope_for(self, node_id: str) -> str:
         return f"{self.scope}/node:{node_id}"

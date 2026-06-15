@@ -16,6 +16,7 @@ from typing import Any, TYPE_CHECKING
 from ...substrate.events import EventType
 from ...executor.engine import RunContext
 from ...kir.schemas_registry import resolve_schema
+from ...executor.effects import tool_args_key
 from .contract import RegisteredTool, ToolDenied
 from .sandbox import Sandbox, SandboxViolation
 
@@ -52,7 +53,7 @@ class ToolGateway:
         return sorted(self._tools)
 
     async def invoke(self, ctx: RunContext, agent_id: str, tool_name: str,
-                     args: dict[str, Any]) -> bytes:
+                     args: dict[str, Any], node_id: str | None = None) -> bytes:
         tool = self._tools.get(tool_name)
         if tool is None:
             await self._deny(ctx, tool_name, "unknown_tool")
@@ -70,6 +71,20 @@ class ToolGateway:
             await self._deny(ctx, tool_name, "invalid_input", {"detail": str(e)})
             raise ToolDenied(tool_name, "invalid_input", str(e)) from e
 
+        # Side-effect-once: a tool call already committed to the log replays from the
+        # ledger (no re-execution, no re-emit). An effect that started but never
+        # committed (a crash mid-tool) follows the contract's recovery policy.
+        key = tool_args_key(node_id or tool_name, validated_in)
+        if ctx.ledger is not None:
+            committed = ctx.ledger.committed_tool(key)
+            if committed is not None:
+                return committed
+            if ctx.ledger.tool_in_flight(key) and not c.idempotent:
+                await self._deny(ctx, tool_name, "effect_in_flight",
+                                 {"detail": "non-idempotent tool crashed mid-effect"})
+                raise ToolDenied(tool_name, "effect_in_flight",
+                                 "non-idempotent tool started but never committed")
+
         # Policy + RBAC at the boundary (emits policy.violation on its own).
         if self._policy is not None:
             from ..policy import PolicyContext, PolicyViolation
@@ -84,10 +99,10 @@ class ToolGateway:
             await self._deny(ctx, tool_name, "rate_limited")
             raise ToolDenied(tool_name, "rate_limited")
 
-        await ctx.emit(EventType.TOOL_REQUEST, node_id=None,
+        await ctx.emit(EventType.TOOL_REQUEST, node_id=node_id,
                        payload=json.dumps(validated_in, sort_keys=True).encode(),
                        data={"tool": tool_name, "side_effect": c.side_effect.value,
-                             "agent": agent_id})
+                             "agent": agent_id, "idem": key})
         try:
             if c.module and self._sandbox is not None:
                 # Out-of-process under capability gating (the sandbox enforces its own
@@ -117,7 +132,8 @@ class ToolGateway:
                 await self._deny(ctx, tool_name, "invalid_output", {"detail": str(e)})
                 raise ToolDenied(tool_name, "invalid_output", str(e)) from e
 
-        await ctx.emit(EventType.TOOL_RESPONSE, payload=out_bytes, data={"tool": tool_name})
+        await ctx.emit(EventType.TOOL_RESPONSE, node_id=node_id, payload=out_bytes,
+                       data={"tool": tool_name, "idem": key})
         return out_bytes
 
     async def _run_impl(self, tool: RegisteredTool, args: dict[str, Any]) -> dict[str, Any]:
@@ -151,6 +167,6 @@ def make_tool_handler(gateway: ToolGateway) -> Any:
             except json.JSONDecodeError:
                 pass
         agent_id = str(node.config.get("agent", "system"))
-        return await gateway.invoke(ctx, agent_id, node.tool, args)
+        return await gateway.invoke(ctx, agent_id, node.tool, args, node_id=node.id)
 
     return handle

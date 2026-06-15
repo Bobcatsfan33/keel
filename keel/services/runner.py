@@ -19,6 +19,7 @@ from ..substrate.store.memory import MemoryEventStore
 from ..substrate.catalog import (RunCatalog, SqliteRunCatalog, MemoryRunCatalog, RunInfo)
 from ..kir.schema import Graph
 from ..executor.engine import Executor, RunContext
+from ..executor.effects import EffectLedger
 from ..executor.state import RunState
 from .budget import Budget, Budgeter, BudgetInterceptor
 from .model.port import ModelPort
@@ -124,7 +125,8 @@ class Runner:
         await bus.start()
         state = RunState(run_id=rid, graph=graph)
         ctx = RunContext(rid, self.clock, self.ids, self.rng, self.blobs, bus, state,
-                         scope=scope, budgeter=budgeter)
+                         scope=scope, budgeter=budgeter,
+                         ledger=EffectLedger([], self.blobs))  # fresh run: nothing to replay
         try:
             final = await Executor(self.store, bus, self.blobs, self.handlers,
                                    [BudgetInterceptor(budgeter)]).run(graph, ctx)
@@ -147,7 +149,8 @@ class Runner:
         bus = self._new_bus()
         await bus.start()
         ctx = RunContext(run_id, self.clock, self.ids, self.rng, self.blobs, bus, state,
-                         scope=scope, budgeter=budgeter)
+                         scope=scope, budgeter=budgeter,
+                         ledger=EffectLedger(events, self.blobs))  # replay committed effects
         try:
             final = await Executor(self.store, bus, self.blobs, self.handlers,
                                    [BudgetInterceptor(budgeter)]).resume(graph, ctx)

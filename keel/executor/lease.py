@@ -75,8 +75,8 @@ class PostgresLeaseManager:
         self._ttl = ttl_s
 
     async def acquire(self, run_id: str, worker_id: str) -> bool:
-        from datetime import datetime, timezone, timedelta
-        now = datetime.now(timezone.utc)
+        from datetime import timedelta
+        now = self._clock.now()  # through the injected Clock port (no direct wall-clock)
         expires = now + timedelta(seconds=self._ttl)
         async with self._pool.acquire() as con:  # type: ignore[attr-defined]
             row = await con.fetchrow(
@@ -88,8 +88,8 @@ class PostgresLeaseManager:
         return bool(row is not None and row["worker_id"] == worker_id)
 
     async def heartbeat(self, run_id: str, worker_id: str) -> bool:
-        from datetime import datetime, timezone, timedelta
-        expires = datetime.now(timezone.utc) + timedelta(seconds=self._ttl)
+        from datetime import timedelta
+        expires = self._clock.now() + timedelta(seconds=self._ttl)
         async with self._pool.acquire() as con:  # type: ignore[attr-defined]
             result = await con.execute(
                 "UPDATE leases SET expires_at=$1 WHERE run_id=$2 AND worker_id=$3",
