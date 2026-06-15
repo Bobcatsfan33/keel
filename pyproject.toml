@@ -20,6 +20,11 @@ nats = ["nats-py>=2.6"]
 viewer = ["fastapi>=0.110", "uvicorn>=0.29"]
 otel = ["opentelemetry-api>=1.20", "opentelemetry-sdk>=1.20"]
 crewai = ["pyyaml>=6"]
+# Framework adapters (run an unmodified agent under KEEL). The reference agents are
+# SDK-free; these extras enable the live SDK integration paths.
+langchain = ["langchain-core>=0.2"]
+openai = ["openai>=1.0"]
+anthropic = ["anthropic>=0.30"]
 # Optional convenience DSL (Agent/Task/Crew). It compiles to KIR and is not the
 # headline; the core install and every headline example use KIR or an adapter.
 authoring = []
@@ -36,11 +41,12 @@ build-backend = "hatchling.build"
 [tool.mypy]
 strict = true
 python_version = "3.11"
-files = ["keel/substrate", "keel/executor", "keel/services", "keel/kir", "keel/authoring", "keel/cli.py", "keel/viewer"]
+files = ["keel/substrate", "keel/executor", "keel/services", "keel/kir", "keel/authoring", "keel/adapters", "keel/cli.py", "keel/viewer"]
 
 [[tool.mypy.overrides]]
 # Optional heavy deps (only present with the matching extra installed).
-module = ["asyncpg.*", "nats.*", "fastapi.*", "uvicorn.*", "opentelemetry.*", "yaml"]
+module = ["asyncpg.*", "nats.*", "fastapi.*", "uvicorn.*", "opentelemetry.*", "yaml",
+          "langchain_core.*", "langgraph.*", "openai.*", "anthropic.*", "agents.*"]
 ignore_missing_imports = true
 
 [tool.ruff]
@@ -58,6 +64,7 @@ type = "layers"
 # onto it, and it imports nothing from KEEL itself. The DX->KIR *compiler*
 # (kir.compile) is authored against this same contract and reached from L5.
 layers = [
+    "keel.adapters",
     "keel.authoring",
     "keel.services",
     "keel.executor",
