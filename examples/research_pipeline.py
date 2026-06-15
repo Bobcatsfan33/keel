@@ -1,28 +1,38 @@
-"""End-to-end KEEL quickstart: author a crew, run it on the durable runtime.
+"""Headline example — a graph in KIR (the IR the executor runs), no framework DSL.
 
-    python examples/research_pipeline.py        # uses the deterministic mock model
-    keel run examples/research_pipeline.py      # same, via the CLI
+    python examples/research_pipeline.py        # runs against the deterministic mock
+    keel run --mock examples/research_pipeline.py
     keel view                                   # browse the trace
 
-The same file works under ``keel run`` because it exposes a module-level ``crew``.
+KEEL is durable execution for LLM agents: this run is an append-only event log that
+resumes after a crash from its last completed step, replays byte-identically, and
+never re-bills a completed model call. The example exposes a module-level ``graph``
+(a KIR ``Graph``) so ``keel run`` can execute it directly. The optional authoring DSL
+lives in ``examples/authoring_dsl.py``.
 """
 import asyncio
 
-from keel.authoring import Agent, Task, Crew
+from keel.kir.schema import Graph, Node, Edge, NodeType
 from keel.services.runner import Runner
 from keel.services.model.handlers import MockModelPort
 
-researcher = Agent("researcher", goal="Find the key facts on the topic")
-writer = Agent("writer", goal="Write a clear, sourced summary from the research")
-
-research = Task("Research the topic thoroughly", agent=researcher)
-write = Task("Write the article from the research", agent=writer, context=[research])
-
-crew = Crew("research_pipeline", tasks=[research, write])
+graph = Graph(
+    graph_id="research_pipeline",
+    nodes=[
+        Node(id="research", type=NodeType.LLM_STEP, config={
+            "model": "anthropic:claude-haiku-4-5",
+            "system": "You are a careful researcher.",
+            "prompt": "Research the topic thoroughly and list the key facts."}),
+        Node(id="write", type=NodeType.LLM_STEP, config={
+            "model": "anthropic:claude-haiku-4-5",
+            "system": "You are a clear technical writer.",
+            "prompt": "Write a short, sourced summary from the research."}),
+    ],
+    edges=[Edge.model_validate({"from": "research", "to": "write"})],
+)
 
 
 async def main() -> None:
-    graph = crew.compile()
     runner = await Runner.open(in_memory=True, model=MockModelPort(reply='{"summary": "done"}'))
     state = await runner.run(graph, run_id="example-1")
     await runner.close()

@@ -24,25 +24,30 @@ with `--db` / `--blobs` or the `KEEL_DB` / `KEEL_BLOBS` environment variables.
 
 ---
 
-## 1. Author a crew
+## 1. Define a graph (KIR)
 
-Create `pipeline.py`. The authoring API is CrewAI-comparable; `.compile()` lowers it to
-**KIR**, the intermediate representation the executor actually runs. Exposing a
-module-level `crew` (or `graph`) is all `keel run` needs.
+Create `pipeline.py`. KEEL runs **KIR** — a graph of typed nodes. Exposing a
+module-level `graph` is all `keel run` needs. (The optional `Agent`/`Task`/`Crew` DSL
+in [`examples/authoring_dsl.py`](../examples/authoring_dsl.py) compiles to this same
+KIR; it is a convenience, not the product.)
 
 ```python
 # pipeline.py
-from keel.authoring import Agent, Task, Crew
+from keel.kir.schema import Graph, Node, Edge, NodeType
 
-researcher = Agent("researcher", goal="Find the key facts on the topic")
-editor     = Agent("editor",     goal="Approve the research before writing")
-writer     = Agent("writer",     goal="Write a clear, sourced summary")
-
-research = Task("Research the topic thoroughly", agent=researcher)
-review   = Task("Editor approval", agent=editor, human_gate=True, context=[research])
-write    = Task("Write the article from the research", agent=writer, context=[review])
-
-crew = Crew("demo_pipeline", tasks=[research, review, write])
+graph = Graph(
+    graph_id="demo_pipeline",
+    nodes=[
+        Node(id="research", type=NodeType.LLM_STEP,
+             config={"model": "mock:test", "prompt": "Research the topic thoroughly."}),
+        Node(id="review", type=NodeType.HUMAN_GATE,
+             config={"prompt": "Editor approval before writing"}),
+        Node(id="write", type=NodeType.LLM_STEP,
+             config={"model": "mock:test", "prompt": "Write the article from the research."}),
+    ],
+    edges=[Edge.model_validate({"from": "research", "to": "review"}),
+           Edge.model_validate({"from": "review", "to": "write"})],
+)
 ```
 
 `research → review (human gate) → write`. The gate will pause the run for a human.
@@ -57,7 +62,7 @@ keel run pipeline.py --mock --run-id demo
 
 ```
 run demo -> paused
-  steps: {'research_the_topic_thoroughly': 'completed', 'editor_approval': 'started'}
+  steps: {'research': 'completed', 'review': 'started'}
   cost $0.000000  tokens 10->5
 ```
 
@@ -76,14 +81,14 @@ keel show demo           # the full event timeline
 
 ```
 #   0 run.started
-#   1 step.scheduled         research_the_topic_thoroughly
-#   2 step.started           research_the_topic_thoroughly
-#   3 llm.request            research_the_topic_thoroughly
-#   4 llm.response           research_the_topic_thoroughly [10->5]
-#   5 step.completed         research_the_topic_thoroughly
-#   6 step.scheduled         editor_approval
-#   7 step.started           editor_approval
-#   8 gate.opened            editor_approval
+#   1 step.scheduled         research
+#   2 step.started           research
+#   3 llm.request            research
+#   4 llm.response           research [10->5]
+#   5 step.completed         research
+#   6 step.scheduled         review
+#   7 step.started           review
+#   8 gate.opened            review
 #   9 run.paused
 ```
 
@@ -102,13 +107,13 @@ The CLI you ran in step 2 has long exited. Approving a gate is just **appending 
 event to the log**; any process (or worker, or machine) can then resume the run.
 
 ```bash
-keel approve demo editor_approval --resume --mock
+keel approve demo review --resume --mock
 ```
 
 ```
-approved gate editor_approval on demo
+approved gate review on demo
 run demo -> completed
-  steps: {'research…': 'completed', 'editor_approval': 'completed', 'write…': 'completed'}
+  steps: {'research': 'completed', 'review': 'completed', 'write': 'completed'}
   cost $0.000000  tokens 20->10
 ```
 
@@ -127,12 +132,14 @@ after a raise) or **kills** the run — your choice.
 
 ```python
 # budgeted.py
-from keel.authoring import Agent, Task, Crew
+from keel.kir.schema import Graph, Node, Edge, NodeType
 
-a = Agent("a", goal="step one"); b = Agent("b", goal="step two")
-t1 = Task("Do step one", agent=a)
-t2 = Task("Do step two", agent=b, context=[t1])
-crew = Crew("budgeted", tasks=[t1, t2])
+graph = Graph(
+    graph_id="budgeted",
+    nodes=[Node(id="a", type=NodeType.LLM_STEP, config={"model": "mock:test", "prompt": "step one"}),
+           Node(id="b", type=NodeType.LLM_STEP, config={"model": "mock:test", "prompt": "step two"})],
+    edges=[Edge.model_validate({"from": "a", "to": "b"})],
+)
 ```
 
 Estimate the cost before running it:
@@ -167,7 +174,7 @@ Patched replay splices an edited state and runs everything downstream **live** �
 what-if debugging:
 
 ```bash
-keel replay rp --from write_the_article_from --patch '{"answer":"a better draft"}' --mock
+keel replay rp --from write --patch '{"answer":"a better draft"}' --mock
 ```
 
 `keel diff rp other` shows exactly where two runs diverge (route / cost / payload).
