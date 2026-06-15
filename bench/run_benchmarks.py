@@ -24,6 +24,7 @@ from keel.services.model.handlers import MockModelPort
 from keel.services.context import ContextCompiler
 from tests.chaos.bench_overhead import measure as overhead_measure
 from tests.chaos.bench_viewer import measure as viewer_measure
+from bench.latency import measure as latency_measure
 
 UNLIMITED = Budget(max_usd=None, max_steps=None, action=BudgetAction.WARN)
 
@@ -58,6 +59,7 @@ async def main() -> None:
     v_events, v_ms = await viewer_measure(nodes=1800)
     n_events, resume_s = await resume_time_1k()
     reduction = token_reduction()
+    lat = await latency_measure()
 
     md = f"""# KEEL benchmarks
 
@@ -67,17 +69,24 @@ All KEEL numbers below are measured on this machine; competitor columns are TODO
 
 | Metric | KEEL | CrewAI | LangGraph |
 |--------|------|--------|-----------|
+| Run latency p50 / p95 / p99 ({lat.nodes}-node graph, {lat.n} runs) | {lat.p50_s*1e3:.2f} / {lat.p95_s*1e3:.2f} / {lat.p99_s*1e3:.2f} ms | TODO | TODO |
 | Trace overhead (p50, best-of-3, median) | {overhead*100:.2f}% / {(rp-bp)*1e6:.0f}µs per run | n/a (no native tracing) | TODO |
 | Viewer render ({v_events} events) | {v_ms*1000:.0f} ms | n/a | n/a |
 | Context-compiler token reduction | {reduction*100:.0f}% | TODO | TODO |
 | Crash-resume ({n_events}-event run) | {resume_s*1000:.0f} ms | not durable | TODO |
 | Durability (kill-9 mid-run -> resume) | yes, no re-billing | no | partial |
+| Multi-worker soak (crashes, lease steal) | clean, 0 re-bills | no | partial |
 | Budget enforcement (no-bypass) | yes (emit chokepoint) | no | no |
 
 Notes:
+- Run latency is end-to-end wall time per run on the traced in-memory runtime
+  (`python -m bench.latency`); the runtime adds microseconds — real latency is
+  model-bound.
 - Trace overhead is traced-runtime vs a /dev/null sink; tracing cannot be disabled.
 - Token reduction is the staged context compiler vs naive concatenation.
-- Durability/budget rows are capability comparisons, not timings.
+- The soak row is `python -m tests.chaos.soak`; the full 24h operational run is the same
+  harness with `KEEL_SOAK_DURATION_S=86400`. Durability/budget rows are capability
+  comparisons, not timings.
 """
     out = Path("docs/BENCHMARKS.md")
     out.write_text(md)

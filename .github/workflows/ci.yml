@@ -22,6 +22,10 @@ jobs:
         run: python -m tests.chaos.bench_overhead
       - name: viewer render benchmark (10k events < 2s)
         run: python -m tests.chaos.bench_viewer
+      - name: latency percentiles (p50/p95/p99, reproducible)
+        run: python -m bench.latency
+      - name: multi-worker soak smoke (crashes, lease steal, 0 re-bills)
+        run: KEEL_SOAK_WORKERS=8 KEEL_SOAK_RUNS=40 KEEL_SOAK_NODES=5 KEEL_SOAK_CRASH_PROB=0.5 KEEL_SOAK_BATCHES=5 python -m tests.chaos.soak
 
   # K-1 — security + supply-chain. Existing quality jobs above stay untouched.
   security:
