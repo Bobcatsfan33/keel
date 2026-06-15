@@ -14,11 +14,13 @@ from keel.adapters import assert_conforms, replay_agent, to_graph
 from keel.adapters.base import _adapter_handlers
 from keel.adapters.crewai import reference_agent as crewai_ref
 from keel.adapters.langgraph import reference_agent as langgraph_ref
+from keel.adapters.pydantic_ai import reference_agent as pydantic_ai_ref
 from keel.adapters.sdk_agents import openai_reference_agent, anthropic_reference_agent
 
 ADAPTERS = {
     "crewai": crewai_ref,
     "langgraph": langgraph_ref,
+    "pydantic_ai": pydantic_ai_ref,
     "openai_agents": openai_reference_agent,
     "anthropic": anthropic_reference_agent,
 }

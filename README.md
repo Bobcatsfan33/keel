@@ -123,10 +123,11 @@ the run into a regression test.
 
 ## Bring your own framework
 
-Keep LangGraph / CrewAI / the OpenAI Agents SDK / the Anthropic SDK — gain durability,
-tracing, budgets, and byte-identical replay by running it *under* KEEL. Adapters route
-the framework's model and tool calls through KEEL; no graph rewrite. One conformance
-suite covers them all (`docs/ADAPTERS.md`):
+Keep LangGraph / CrewAI / Pydantic-AI / the OpenAI Agents SDK / the Anthropic SDK — gain
+durability, tracing, budgets, and byte-identical replay by running it *under* KEEL.
+Adapters route the framework's model and tool calls through KEEL; no graph rewrite. One
+conformance suite covers them all (`docs/ADAPTERS.md`), and adding a new one is a small,
+well-scoped contribution (`docs/ADAPTER-AUTHORS.md`):
 
 ```python
 from keel.adapters import run_agent, AgentNode
@@ -184,3 +185,13 @@ CI gates every PR on `ruff` + `mypy --strict` + `import-linter` layers +
 unit/property/chaos tests + a nondeterminism lint gate + trace-overhead, viewer-render,
 and latency-percentile (p50/p95/p99) benchmarks + a multi-worker crash soak (0 re-bills)
 + byte-identical [regression replay](docs/REGRESSION.md). Apache-2.0.
+
+## Contributing & longevity
+
+Contributions are welcome — start with [`CONTRIBUTING.md`](CONTRIBUTING.md). Adding a
+framework adapter is the most welcome and best-scoped contribution
+([`docs/ADAPTER-AUTHORS.md`](docs/ADAPTER-AUTHORS.md)). See
+[`GOVERNANCE.md`](GOVERNANCE.md) for how decisions are made and how to become a
+maintainer, [`SECURITY.md`](SECURITY.md) to report a vulnerability, and
+[`docs/STABILITY.md`](docs/STABILITY.md) for the stable-surface and schema-evolution
+guarantees (a run recorded on schema *n* replays on *n+1*, gated by the golden corpus).

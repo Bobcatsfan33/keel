@@ -25,6 +25,7 @@ crewai = ["pyyaml>=6"]
 langchain = ["langchain-core>=0.2"]
 openai = ["openai>=1.0"]
 anthropic = ["anthropic>=0.30"]
+pydantic-ai = ["pydantic-ai>=0.0.14"]
 # Optional convenience DSL (Agent/Task/Crew). It compiles to KIR and is not the
 # headline; the core install and every headline example use KIR or an adapter.
 authoring = []
