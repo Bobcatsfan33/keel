@@ -252,6 +252,28 @@ async def _test_record(args: argparse.Namespace) -> int:
     return 0
 
 
+async def cmd_migrate(args: argparse.Namespace) -> int:
+    from .substrate.events import SCHEMA_VERSION
+    from .substrate.upcast import UnreadableEvent
+    runner = await _runner(args)
+    run_ids = ([args.run_id] if args.run_id
+               else [r.run_id for r in await runner.list_runs(args.limit)])
+    bad = 0
+    try:
+        for rid in run_ids:
+            try:
+                events = await runner.read_events(rid)  # store read upcasts to current
+                print(f"{rid}: {len(events)} event(s) readable under schema v{SCHEMA_VERSION}")
+            except UnreadableEvent as e:
+                bad += 1
+                print(f"{rid}: UNREADABLE — {e} (register an upcaster)", file=sys.stderr)
+    finally:
+        await runner.close()
+    if bad:
+        print(f"\n{bad} run(s) have un-upcastable events.", file=sys.stderr)
+    return 0 if bad == 0 else 1
+
+
 async def cmd_audit(args: argparse.Namespace) -> int:
     from .services.audit import make_bundle, verify_bundle
     secret = os.environ.get("KEEL_AUDIT_SECRET")
@@ -423,6 +445,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_aud.add_argument("--out", default=None)
     _add_store_args(p_aud)
     p_aud.set_defaults(func=cmd_audit, _async=True)
+
+    p_mig = sub.add_parser("migrate", help="audit event-log readability under the current schema")
+    p_mig.add_argument("run_id", nargs="?", default=None, help="run id (default: all runs)")
+    p_mig.add_argument("--limit", type=int, default=500)
+    _add_store_args(p_mig)
+    p_mig.set_defaults(func=cmd_migrate, _async=True)
 
     p_imp = sub.add_parser("import", help="import another framework's project to KIR")
     p_imp.add_argument("framework", choices=["crewai"])

@@ -103,7 +103,7 @@ are replayed and **never re-billed** (asserted in CI, not screenshotted).
 
 ## CLI
 
-`keel run | ls | show | resume | approve | replay | diff | simulate | test | audit | import | view`
+`keel run | ls | show | resume | approve | replay | diff | simulate | test | audit | migrate | import | view`
 
 ## Container
 
