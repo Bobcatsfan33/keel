@@ -89,8 +89,14 @@ pip install 'keel[viewer]'  # adds the local trace viewer
 keel run --mock examples/research_pipeline.py   # durable, traced, budgeted — no key
 keel ls                                         # list runs
 keel show <run_id>                              # the full event timeline (the trace)
-keel view                                       # browse runs/steps/prompts/tokens/$
+keel view                                       # the dashboard: runs/steps/prompts/tokens/$
 ```
+
+The dashboard is a single-file SPA (no build step) styled like macOS and laid out
+like Kibana Discover: an **Overview** with KPI cards and inline charts, a faceted
+**Discover** event explorer (filter by type/node, full-text, histogram, payload
+drill-down), a **Costs** rollup, and inline gate approve/reject. Light/dark follows
+the OS.
 
 The example is plain **KIR** — a graph of typed nodes, the thing the executor runs:
 

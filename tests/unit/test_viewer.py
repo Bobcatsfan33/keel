@@ -29,8 +29,13 @@ async def test_viewer_serves_run(tmp_path):
         assert detail["events"]
         cost = client.get("/api/runs/vrun/cost").json()
         assert "by_node" in cost
-        assert client.get("/").status_code == 200  # SPA index
+        index = client.get("/")
+        assert index.status_code == 200 and "Overview" in index.text  # overhauled SPA
         assert client.get("/api/runs/nope").status_code == 404
+        # the Overview aggregate endpoint
+        ov = client.get("/api/overview").json()
+        assert ov["runs"] >= 1 and "completed" in ov["by_status"]
+        assert "vg" in ov["by_graph"] and "total_events" in ov
 
 
 @pytest.mark.asyncio

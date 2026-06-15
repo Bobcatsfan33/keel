@@ -98,6 +98,41 @@ def create_app(db_path: str = "keel.db", blob_dir: str = "blobs") -> FastAPI:
         roll = await cost_rollup(app.state.store, app.state.catalog)
         return JSONResponse(roll.to_dict())
 
+    @app.get("/api/overview")
+    async def overview() -> JSONResponse:
+        from ..kir.schema import Graph
+        infos = await app.state.catalog.list_runs(500)
+        by_status: dict[str, int] = {}
+        by_day: dict[str, float] = {}
+        by_graph: dict[str, int] = {}
+        recent: list[dict[str, Any]] = []
+        total_usd = 0.0
+        total_events = total_in = total_out = 0
+        for info in infos:
+            gj = await app.state.catalog.get_graph(info.run_id)
+            if gj is None:
+                continue
+            graph = Graph.model_validate_json(gj)
+            events = [e async for e in app.state.store.read_run(info.run_id)]
+            state = RunState.fold(info.run_id, graph, events)
+            by_status[state.status] = by_status.get(state.status, 0) + 1
+            by_graph[info.graph_id] = by_graph.get(info.graph_id, 0) + 1
+            by_day[info.created_at[:10]] = by_day.get(info.created_at[:10], 0.0) + state.total_cost_usd
+            total_usd += state.total_cost_usd
+            total_events += len(events)
+            total_in += state.total_tokens_in
+            total_out += state.total_tokens_out
+            recent.append({"run_id": info.run_id, "graph_id": info.graph_id,
+                           "status": state.status, "cost_usd": state.total_cost_usd,
+                           "events": len(events), "created_at": info.created_at,
+                           "tenant": info.tenant})
+        return JSONResponse({
+            "runs": len(recent), "by_status": by_status, "by_graph": by_graph,
+            "by_day": by_day, "total_usd": total_usd, "total_events": total_events,
+            "total_tokens_in": total_in, "total_tokens_out": total_out,
+            "recent": recent[:50],
+        })
+
     @app.get("/api/diff/{run_a}/{run_b}")
     async def diff(run_a: str, run_b: str) -> JSONResponse:
         from ..executor.replay import diff_runs
