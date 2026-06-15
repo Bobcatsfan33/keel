@@ -39,11 +39,15 @@ not re-billed). That is the whole adapter: route model (and tool) calls through 
 | **LangGraph / LangChain** | `keel.adapters.langgraph` | `run_graph(node_fns, edges, model=…)`; `keel_chat_model()` (a `BaseChatModel`, needs `keel[langchain]`) | model calls made through the provided model; node graph as KIR | framework-internal control flow / state reducers KEEL doesn't drive |
 | **OpenAI Agents SDK** | `keel.adapters.sdk_agents` | `run_openai_agent(agent, model=…)` (needs `keel[openai]`) | the agentic loop's model turns + tool calls routed through KEEL | SDK-side tool execution not routed through the gateway |
 | **Anthropic SDK** | `keel.adapters.sdk_agents` | `run_anthropic_agent(system, tools, model=…)` (needs `keel[anthropic]`) | tool-use turns | same as above |
+| **Pydantic-AI** | `keel.adapters.pydantic_ai` | `run_pydantic_agent(agent, model=…)` (needs `keel[pydantic-ai]`) | the typed agent's model turns | validation/retry the framework runs out of band |
 
 Each adapter ships a SDK-free `reference_agent()` that is a real, runnable KEEL agent in
 that framework's shape — these are what the conformance suite proves in CI
 (`tests/unit/test_adapters.py`). The live SDK entry points are guarded behind the
 optional extras and run if the SDK is installed.
+
+**Want to add one?** See [`docs/ADAPTER-AUTHORS.md`](ADAPTER-AUTHORS.md) — the
+`pydantic-ai` adapter is the worked example of the (small, well-scoped) contribution.
 
 > **Honesty boundary.** KEEL intercepts what flows through `TracedModel` and the tool
 > gateway. Anything a framework does out of band — a node that reads the clock, a tool
