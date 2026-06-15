@@ -181,5 +181,6 @@ proof are in [`docs/STRATEGY.md`](docs/STRATEGY.md); the determinism contract is
 [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md).
 
 CI gates every PR on `ruff` + `mypy --strict` + `import-linter` layers +
-unit/property/chaos tests + a nondeterminism lint gate + trace-overhead and
-viewer-render benchmarks. Apache-2.0.
+unit/property/chaos tests + a nondeterminism lint gate + trace-overhead, viewer-render,
+and latency-percentile (p50/p95/p99) benchmarks + a multi-worker crash soak (0 re-bills)
++ byte-identical [regression replay](docs/REGRESSION.md). Apache-2.0.
