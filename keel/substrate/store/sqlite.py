@@ -2,6 +2,7 @@ from __future__ import annotations
 import aiosqlite
 from typing import AsyncIterator
 from ..events import Event
+from ..upcast import read_event
 from .base import DuplicateEventError
 
 _SCHEMA = """
@@ -66,7 +67,7 @@ class SqliteEventStore:
             "SELECT body FROM events WHERE run_id=? ORDER BY seq ASC", (run_id,)
         ) as cur:
             async for (body,) in cur:
-                yield Event.from_json(body)
+                yield read_event(body)  # upcast older events to the current schema
 
     async def list_runs(self, limit: int = 100) -> list[str]:
         assert self._db is not None

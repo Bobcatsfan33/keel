@@ -9,6 +9,7 @@ backends do, so it can never silently corrupt the log.
 from __future__ import annotations
 from typing import Any, AsyncIterator, Optional
 from ..events import Event
+from ..upcast import read_event
 from .base import DuplicateEventError
 
 _SCHEMA = """
@@ -79,7 +80,7 @@ class PostgresEventStore:
             rows = await con.fetch(
                 "SELECT body FROM events WHERE run_id=$1 ORDER BY seq ASC", run_id)
         for r in rows:
-            yield Event.from_json(r["body"])
+            yield read_event(r["body"])  # upcast older events to the current schema
 
     async def list_runs(self, limit: int = 100) -> list[str]:
         async with self.pool.acquire() as con:

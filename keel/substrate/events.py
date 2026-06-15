@@ -44,11 +44,18 @@ class TokenUsage(BaseModel):
     model: str = ""
 
 
+# The envelope schema version every event carries. A reader dispatches on (type,
+# schema_version) and upcasts older events to this shape at read time — see
+# keel.substrate.upcast and docs/EVENT-SCHEMA.md. Bump only with a registered upcaster.
+SCHEMA_VERSION = 1
+
+
 class Event(BaseModel):
     """Immutable. Once written, never mutated. Run state is a fold over these."""
 
     model_config = ConfigDict(frozen=True)
 
+    schema_version: int = SCHEMA_VERSION
     event_id: str
     run_id: str
     seq: int = Field(..., ge=0, description="strictly monotonic per run")
