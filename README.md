@@ -113,6 +113,26 @@ graph = Graph(
 human gate, resume in a fresh process, budget it, replay it byte-identically, and turn
 the run into a regression test.
 
+## Bring your own framework
+
+Keep LangGraph / CrewAI / the OpenAI Agents SDK / the Anthropic SDK — gain durability,
+tracing, budgets, and byte-identical replay by running it *under* KEEL. Adapters route
+the framework's model and tool calls through KEEL; no graph rewrite. One conformance
+suite covers them all (`docs/ADAPTERS.md`):
+
+```python
+from keel.adapters import run_agent, AgentNode
+
+async def research(model, inputs):
+    return (await model.complete([{"role": "user", "content": "research"}])).encode()
+async def write(model, inputs):
+    return (await model.complete([{"role": "user", "content": "write it up"}])).encode()
+
+run = await run_agent("agent",
+    [AgentNode("research", research), AgentNode("write", write, deps=["research"])],
+    model=my_model)        # durable, traced, budgeted, replayable
+```
+
 ## Durability you can see
 
 ```bash
