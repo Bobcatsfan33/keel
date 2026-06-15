@@ -1,7 +1,7 @@
 [project]
 name = "keel"
 version = "0.2.0"
-description = "Production-first agent runtime: durable, fully-traced, budget-governed execution for AI agents."
+description = "Durable execution for LLM agents: an append-only event log that resumes after a crash, replays byte-identically, and never re-bills a completed model call."
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "Apache-2.0" }
@@ -20,6 +20,9 @@ nats = ["nats-py>=2.6"]
 viewer = ["fastapi>=0.110", "uvicorn>=0.29"]
 otel = ["opentelemetry-api>=1.20", "opentelemetry-sdk>=1.20"]
 crewai = ["pyyaml>=6"]
+# Optional convenience DSL (Agent/Task/Crew). It compiles to KIR and is not the
+# headline; the core install and every headline example use KIR or an adapter.
+authoring = []
 sandbox = []
 dev = ["pytest>=8", "pytest-asyncio>=0.23", "hypothesis>=6", "mypy>=1.9", "ruff>=0.4", "import-linter>=2"]
 
