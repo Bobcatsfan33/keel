@@ -77,6 +77,7 @@ def make_llm_handler(
     the staged, measured context compiler (P3-4).
     """
     completer: Completer = port_completer(model) if isinstance(model, ModelPort) else model
+    stream_port: Optional[ModelPort] = model if isinstance(model, ModelPort) else None
     table = price_table or (
         _FlatTable(price_per_1k) if price_per_1k is not None else PriceTable()
     )
@@ -84,6 +85,8 @@ def make_llm_handler(
 
     async def handle(ctx: RunContext, node: Node, inputs: dict[str, bytes]) -> bytes:
         compiled = _compile_context(node, inputs, cc)
+        if node.config.get("stream") and stream_port is not None:
+            return await _streamed(ctx, node, compiled, stream_port, table)
         base_messages = compiled.messages
         schema_model = resolve_schema(node.output_schema)
         req = ModelRequest(
@@ -94,27 +97,38 @@ def make_llm_handler(
             response_schema=schema_model.model_json_schema() if schema_model else None,
         )
 
+        # On resume, calls already committed to the log replay from the effect ledger:
+        # they are not re-issued (no provider call), not re-emitted (the original events
+        # stand), and not re-billed (their cost is already in the folded totals).
+        recorded = ctx.ledger.recorded_model_responses(node.id) if ctx.ledger else []
+
         last_err: str | None = None
         for attempt in range(MAX_REPROMPTS + 1):
-            await ctx.emit(
-                EventType.LLM_REQUEST, node_id=node.id,
-                payload=json.dumps(req.messages).encode(),
-                data={"model": req.model, "reprompt": attempt,
-                      "context_tokens": compiled.stage_tokens,
-                      "context_total": compiled.total_tokens},
-            )
-            # escalate=attempt: each schema failure climbs the policy's candidate
-            # ladder (when the policy escalates on validation_failure).
-            try:
-                resp = await completer(ctx, node, req, escalate=attempt)
-            except ModelError as e:
-                raise _to_executor_error(e) from e
-            await ctx.emit(
-                EventType.LLM_RESPONSE, node_id=node.id,
-                payload=resp.text.encode(),
-                tokens=TokenUsage(input=resp.tokens_in, output=resp.tokens_out, model=resp.model),
-                cost_usd=table.cost(resp),
-            )
+            if attempt < len(recorded):
+                rc = recorded[attempt]
+                resp = ModelResponse(text=rc.text, tokens_in=rc.tokens_in,
+                                     tokens_out=rc.tokens_out, model=rc.model)
+            else:
+                await ctx.emit(
+                    EventType.LLM_REQUEST, node_id=node.id,
+                    payload=json.dumps(req.messages).encode(),
+                    data={"model": req.model, "reprompt": attempt,
+                          "context_tokens": compiled.stage_tokens,
+                          "context_total": compiled.total_tokens},
+                )
+                # escalate=attempt: each schema failure climbs the policy's candidate
+                # ladder (when the policy escalates on validation_failure).
+                try:
+                    resp = await completer(ctx, node, req, escalate=attempt)
+                except ModelError as e:
+                    raise _to_executor_error(e) from e
+                await ctx.emit(
+                    EventType.LLM_RESPONSE, node_id=node.id,
+                    payload=resp.text.encode(),
+                    tokens=TokenUsage(input=resp.tokens_in, output=resp.tokens_out,
+                                      model=resp.model),
+                    cost_usd=table.cost(resp),
+                )
 
             if schema_model is None:
                 return resp.text.encode()
@@ -135,6 +149,39 @@ def make_llm_handler(
         )
 
     return handle
+
+
+async def _streamed(ctx: RunContext, node: Node, compiled: CompiledContext,
+                    port: ModelPort, table: PriceTable) -> bytes:
+    """Streaming path: assemble the token/chunk stream into the final result and emit a
+    single llm.response (final + a deterministic stream summary). The final result is
+    byte-identical on replay; live stream timing is not persisted. Side-effect-once:
+    a committed call replays from the ledger without re-streaming."""
+    recorded = ctx.ledger.recorded_model_responses(node.id) if ctx.ledger else []
+    if recorded:
+        return recorded[0].text.encode()
+    req = ModelRequest(model=str(node.config.get("model", "mock:test")),
+                       messages=[dict(m) for m in compiled.messages],
+                       max_tokens=node.budget.max_tokens or 4096)
+    await ctx.emit(EventType.LLM_REQUEST, node_id=node.id,
+                   payload=json.dumps(req.messages).encode(),
+                   data={"model": req.model, "streaming": True})
+    chunks: list[str] = []
+    async for chunk in port.stream(req):
+        chunks.append(chunk)
+    final = "".join(chunks)
+    resp = ModelResponse(text=final, tokens_in=compiled.total_tokens,
+                         tokens_out=port.count_tokens(final, req.model), model=req.model)
+    await ctx.emit(
+        EventType.LLM_RESPONSE, node_id=node.id, payload=final.encode(),
+        tokens=TokenUsage(input=resp.tokens_in, output=resp.tokens_out, model=resp.model),
+        cost_usd=table.cost(resp), data={"streamed": True, "final_sha": _sha(final)})
+    return final.encode()
+
+
+def _sha(text: str) -> str:
+    import hashlib
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
 
 
 def _summarize_validation_error(ve: ValidationError) -> str:

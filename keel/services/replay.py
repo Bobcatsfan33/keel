@@ -18,7 +18,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from datetime import datetime, timezone, timedelta
-from typing import Optional, AsyncIterator, Callable
+from typing import Optional, AsyncIterator, Callable, Any
 from ..substrate.events import Event, EventType
 from ..substrate.ports import (BlobStore, ReplayClock, ReplayIdGen, SeededRng)
 from ..substrate.store.memory import MemoryEventStore
@@ -28,6 +28,7 @@ from ..executor.engine import Executor, RunContext, NodeHandler
 from ..executor.state import RunState, StepRecord
 from .model.port import ModelRequest, ModelResponse, ModelPort
 from .nodes import default_handlers
+from .tools.gateway import ToolGateway, make_tool_handler
 
 
 class ReplayDivergence(Exception):
@@ -65,6 +66,36 @@ class RecordedModelPort:
 
     def count_tokens(self, text: str, model: str) -> int:
         return max(1, len(text) // 4)
+
+
+class RecordedToolGateway(ToolGateway):
+    """Replays recorded tool calls instead of executing them: the i-th ``tool_step``
+    invocation during replay re-emits the i-th recorded ``tool.request``/``tool.response``
+    (payload + data verbatim) and returns the recorded output — no side effect re-runs,
+    and the events match byte-for-byte (ids/timestamps come from the replay ports)."""
+
+    def __init__(self, events: list[Event], blobs: BlobStore) -> None:
+        super().__init__({})
+        reqs = [e for e in events if e.type == EventType.TOOL_REQUEST]
+        resps = [e for e in events if e.type == EventType.TOOL_RESPONSE]
+        self._calls = [
+            (blobs.get(rq.payload_ref) if rq.payload_ref else b"", dict(rq.data),
+             blobs.get(rs.payload_ref) if rs.payload_ref else b"", dict(rs.data))
+            for rq, rs in zip(reqs, resps)]
+        self._i = 0
+
+    async def invoke(self, ctx: RunContext, agent_id: str, tool_name: str,
+                     args: dict[str, Any], node_id: str | None = None) -> bytes:
+        if self._i >= len(self._calls):
+            raise ReplayDivergence(
+                f"tool called {self._i + 1}x but only {len(self._calls)} recorded")
+        rq_payload, rq_data, rs_payload, rs_data = self._calls[self._i]
+        self._i += 1
+        await ctx.emit(EventType.TOOL_REQUEST, node_id=node_id, payload=rq_payload,
+                       data=rq_data)
+        await ctx.emit(EventType.TOOL_RESPONSE, node_id=node_id, payload=rs_payload,
+                       data=rs_data)
+        return rs_payload
 
 
 def _recorded_responses(events: list[Event], blobs: BlobStore) -> list[ModelResponse]:
@@ -107,6 +138,8 @@ async def replay_recorded(graph: Graph, run_id: str, events: list[Event],
     recorded_ids = [e.event_id for e in events]
     model = RecordedModelPort(_recorded_responses(events, blobs))
     handlers = default_handlers(model=model)
+    if any(n.type == NodeType.TOOL_STEP for n in graph.nodes):
+        handlers[NodeType.TOOL_STEP] = make_tool_handler(RecordedToolGateway(events, blobs))
 
     def factory(bus: TraceBus) -> RunContext:
         return RunContext(run_id, ReplayClock(recorded_ts), ReplayIdGen(recorded_ids),
