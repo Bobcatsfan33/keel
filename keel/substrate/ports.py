@@ -99,7 +99,15 @@ class FileBlobStore:
             tmp = path + ".tmp"
             with open(tmp, "wb") as f:
                 f.write(data)
+                f.flush()
+                os.fsync(f.fileno())  # blob bytes durable before the rename publishes them
             os.replace(tmp, path)  # atomic, idempotent (content-addressed)
+            if hasattr(os, "O_DIRECTORY"):  # POSIX: persist the directory entry too
+                dfd = os.open(self._root, os.O_RDONLY | os.O_DIRECTORY)
+                try:
+                    os.fsync(dfd)
+                finally:
+                    os.close(dfd)
         return f"blob:sha256:{digest}"
 
     def get(self, ref: str) -> bytes:

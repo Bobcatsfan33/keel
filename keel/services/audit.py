@@ -12,13 +12,9 @@ import hmac
 import json
 from typing import Any, Optional
 from ..substrate.events import Event
+from ..substrate.store.base import GENESIS, chain_hash as _event_hash
 
-GENESIS = "0" * 64
 BUNDLE_VERSION = "keel-audit/1"
-
-
-def _event_hash(prev: str, body: str) -> str:
-    return hashlib.sha256((prev + "\n" + body).encode()).hexdigest()
 
 
 def compute_chain(events: list[Event]) -> list[dict[str, Any]]:

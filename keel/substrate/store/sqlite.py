@@ -3,7 +3,7 @@ import aiosqlite
 from typing import AsyncIterator
 from ..events import Event
 from ..upcast import read_event
-from .base import DuplicateEventError
+from .base import GENESIS, DuplicateEventError, chain_hash
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS events (
@@ -17,6 +17,15 @@ CREATE TABLE IF NOT EXISTS events (
     PRIMARY KEY (run_id, seq)
 );
 CREATE INDEX IF NOT EXISTS idx_events_type ON events(type);
+-- Write-time tamper-evidence: h_i = sha256(h_{i-1} || body_i), persisted in the
+-- same transaction as the event itself (audit export cross-checks this chain).
+CREATE TABLE IF NOT EXISTS chain (
+    run_id     TEXT NOT NULL,
+    seq        INTEGER NOT NULL,
+    prev_hash  TEXT NOT NULL,
+    hash       TEXT NOT NULL,
+    PRIMARY KEY (run_id, seq)
+);
 """
 
 
@@ -50,16 +59,43 @@ class SqliteEventStore:
             (e.run_id, e.seq, e.event_id, e.ts.isoformat(), e.type.value, e.node_id, e.to_json())
             for e in events
         ]
+        links = []  # write-time hash chain, committed atomically with the events
+        heads: dict[str, str] = {}
+        for e in events:
+            prev = heads.get(e.run_id)
+            if prev is None:
+                prev = await self._chain_head(e.run_id)
+            h = chain_hash(prev, e.to_json())
+            links.append((e.run_id, e.seq, prev, h))
+            heads[e.run_id] = h
         try:
             await self._db.executemany(
                 "INSERT INTO events(run_id, seq, event_id, ts, type, node_id, body)"
                 " VALUES (?,?,?,?,?,?,?)",
                 rows,
             )
+            await self._db.executemany(
+                "INSERT INTO chain(run_id, seq, prev_hash, hash) VALUES (?,?,?,?)",
+                links,
+            )
             await self._db.commit()
         except aiosqlite.IntegrityError as e:
             await self._db.rollback()
             raise DuplicateEventError(str(e)) from e
+
+    async def _chain_head(self, run_id: str) -> str:
+        async with self.conn.execute(
+            "SELECT hash FROM chain WHERE run_id=? ORDER BY seq DESC LIMIT 1", (run_id,)
+        ) as cur:
+            row = await cur.fetchone()
+            return row[0] if row else GENESIS
+
+    async def read_chain(self, run_id: str) -> list[dict[str, object]]:
+        """The chain links persisted at write time (see keel.services.audit)."""
+        async with self.conn.execute(
+            "SELECT seq, prev_hash, hash FROM chain WHERE run_id=? ORDER BY seq ASC", (run_id,)
+        ) as cur:
+            return [{"seq": s, "prev_hash": p, "hash": h} async for (s, p, h) in cur]
 
     async def read_run(self, run_id: str) -> AsyncIterator[Event]:
         assert self._db is not None
