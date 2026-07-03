@@ -1,6 +1,15 @@
 from __future__ import annotations
+import hashlib
 from typing import Protocol, AsyncIterator, runtime_checkable
 from ..events import Event
+
+# Hash-chain primitive shared by write-time chaining (sqlite store) and the audit
+# projection (keel.services.audit) — both MUST produce identical chains.
+GENESIS = "0" * 64
+
+
+def chain_hash(prev: str, body: str) -> str:
+    return hashlib.sha256((prev + "\n" + body).encode()).hexdigest()
 
 
 class DuplicateEventError(Exception):
