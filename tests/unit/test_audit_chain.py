@@ -5,7 +5,7 @@ import pytest
 from keel.kir.schema import Graph, Node, Edge, NodeType
 from keel.services.runner import Runner
 from keel.services.model.handlers import MockModelPort
-from keel.services.audit import make_bundle, verify_bundle
+from keel.services.audit import make_bundle, verify_bundle, verify_bundle_report
 
 
 def _graph() -> Graph:
@@ -69,3 +69,29 @@ async def test_signed_bundle_and_signature_tamper():
     # forged head without matching signature fails
     bundle["head"] = "f" * 64
     assert not verify_bundle(bundle, secret="audit-key")[0]
+
+
+@pytest.mark.asyncio
+async def test_machine_readable_verification_report():
+    bundle = await _bundle(secret="audit-key")
+    report = verify_bundle_report(bundle, secret="audit-key")
+
+    assert report["ok"] is True
+    assert report["status"] == "OK"
+    assert report["run_id"] == "r"
+    assert report["event_count"] == len(bundle["events"])
+    assert report["chain_links"] == len(bundle["chain"])
+    assert report["head"] == bundle["head"]
+    assert report["signed"] is True
+    assert report["signature_checked"] is True
+
+
+@pytest.mark.asyncio
+async def test_machine_readable_report_marks_tamper():
+    bundle = await _bundle()
+    bundle["events"][1]["seq"] = 999
+    report = verify_bundle_report(bundle)
+
+    assert report["ok"] is False
+    assert report["status"] == "TAMPERED"
+    assert report["event_count"] == len(bundle["events"])

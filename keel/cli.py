@@ -332,12 +332,15 @@ async def cmd_migrate(args: argparse.Namespace) -> int:
 
 
 async def cmd_audit(args: argparse.Namespace) -> int:
-    from .services.audit import make_bundle, verify_bundle
+    from .services.audit import make_bundle, verify_bundle, verify_bundle_report
     secret = os.environ.get("KEEL_AUDIT_SECRET")
     if args.action == "verify":
         bundle = json.loads(Path(args.run_id).read_text())  # run_id holds the path here
         ok, detail = verify_bundle(bundle, secret=secret)
-        print(f"audit {'OK' if ok else 'TAMPERED'}: {detail}")
+        if args.json:
+            print(json.dumps(verify_bundle_report(bundle, secret=secret), sort_keys=True))
+        else:
+            print(f"audit {'OK' if ok else 'TAMPERED'}: {detail}")
         return 0 if ok else 1
     if args.action != "export":
         _die("usage: keel audit export <run_id> | keel audit verify <bundle.json>")
@@ -353,7 +356,16 @@ async def cmd_audit(args: argparse.Namespace) -> int:
     out = Path(args.out or f"audit_{args.run_id}.json")
     out.write_text(json.dumps(bundle, indent=2))
     signed = " (signed)" if secret else ""
-    print(f"wrote audit bundle -> {out} ({len(events)} events, head={bundle['head'][:12]}){signed}")
+    if args.json:
+        print(json.dumps({
+            "out": str(out),
+            "run_id": args.run_id,
+            "event_count": len(events),
+            "head": bundle["head"],
+            "signed": secret is not None,
+        }, sort_keys=True))
+    else:
+        print(f"wrote audit bundle -> {out} ({len(events)} events, head={bundle['head'][:12]}){signed}")
     return 0
 
 
@@ -512,6 +524,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_aud.add_argument("action", choices=["export", "verify"])
     p_aud.add_argument("run_id", help="run id (export) or bundle path (verify)")
     p_aud.add_argument("--out", default=None)
+    p_aud.add_argument("--json", action="store_true", help="emit machine-readable JSON")
     _add_store_args(p_aud)
     p_aud.set_defaults(func=cmd_audit, _async=True)
 
