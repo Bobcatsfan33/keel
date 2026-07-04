@@ -69,3 +69,23 @@ def verify_bundle(bundle: dict[str, Any], *, secret: Optional[str] = None
         if not hmac.compare_digest(expected, str(bundle.get("signature", ""))):
             return False, "signature mismatch"
     return True, f"verified {len(recomputed)} events; head={head(recomputed)[:12]}"
+
+
+def verify_bundle_report(bundle: dict[str, Any], *, secret: Optional[str] = None
+                         ) -> dict[str, Any]:
+    """Machine-readable verification result for CI and external assessors."""
+    ok, detail = verify_bundle(bundle, secret=secret)
+    events = bundle.get("events", [])
+    chain = bundle.get("chain", [])
+    return {
+        "ok": ok,
+        "status": "OK" if ok else "TAMPERED",
+        "detail": detail,
+        "version": bundle.get("version"),
+        "run_id": bundle.get("run_id"),
+        "event_count": len(events) if isinstance(events, list) else 0,
+        "chain_links": len(chain) if isinstance(chain, list) else 0,
+        "head": bundle.get("head"),
+        "signed": "signature" in bundle,
+        "signature_checked": secret is not None,
+    }

@@ -205,6 +205,7 @@ independently — any edit, reorder, drop, or insert breaks the chain:
 export KEEL_AUDIT_SECRET=my-signing-key          # optional: HMAC-sign the head
 keel audit export demo --out demo.audit.json
 keel audit verify demo.audit.json                # audit OK / TAMPERED
+keel audit verify demo.audit.json --json         # CI/auditor-friendly result
 ```
 
 ---
