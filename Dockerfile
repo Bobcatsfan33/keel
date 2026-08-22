@@ -1,5 +1,5 @@
 # Dockerfile — first-party KEEL image (viewer + runner), Iron Bank-shaped:
-# pinned base, non-root, no shell tools in runtime, SBOM-friendly.
+# minimal runtime, non-root, security-upgraded OS packages, SBOM-friendly.
 # syntax=docker/dockerfile:1.7
 FROM python:3.11-slim AS builder
 ENV PIP_NO_CACHE_DIR=1
@@ -12,7 +12,12 @@ RUN pip install --prefix=/install ".[viewer,pg,otel]"
 COPY examples ./examples
 RUN mkdir -p /seed-data
 
-FROM gcr.io/distroless/python3-debian12:nonroot
+FROM python:3.11-slim-bookworm AS runtime
+RUN apt-get update \
+    && apt-get upgrade -y \
+    && groupadd --gid 65532 nonroot \
+    && useradd --uid 65532 --gid 65532 --no-create-home --shell /usr/sbin/nologin nonroot \
+    && rm -rf /var/lib/apt/lists/*
 COPY --from=builder /install /usr/local
 COPY --from=builder /build/examples /app/examples
 COPY --from=builder --chown=65532:65532 /seed-data /data
@@ -24,5 +29,6 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     KEEL_DATA_DIR=/data
 VOLUME /data
 EXPOSE 8321
+USER 65532:65532
 ENTRYPOINT ["python", "-m", "keel.cli"]
 CMD ["view", "--host", "0.0.0.0", "--port", "8321"]

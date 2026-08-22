@@ -35,7 +35,9 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.11" }
-      - run: pip install -e ".[dev]" pip-audit bandit cyclonedx-bom
+      - run: |
+          python -m pip install --upgrade "setuptools>=83.0.0"
+          pip install -e ".[dev]" pip-audit bandit cyclonedx-bom
       - name: pip-audit
         run: pip-audit --skip-editable --progress-spinner off
       - name: bandit (SAST, fail on medium+)
