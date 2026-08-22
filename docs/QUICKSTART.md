@@ -235,7 +235,10 @@ The same code runs unchanged at scale — swapping a backend is a config line:
 - **Governance**: wire a `PolicyEngine` (RBAC + rules) into the tool gateway —
   enforced at the boundary, not as prompt text — and run tools out-of-process under
   the sandbox.
-- **Triggers**: start runs from events with `POST /v1/triggers/<graph>` (HMAC-verified)
+- **Triggers**: start runs from events with `POST /v1/triggers/<graph>` (HMAC-verified).
+  Send a stable `Idempotency-Key` for retryable deliveries: the first request atomically claims a
+  deterministic run id, exact replays return that run with `replayed: true`, and reuse with a
+  different body fails with `409` instead of executing ambiguous work.
   or a NATS subject.
 
 See the [README](../README.md) for the architecture and the

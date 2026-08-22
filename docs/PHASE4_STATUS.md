@@ -34,7 +34,9 @@ audit-grade records.*
 - **Audit (P4-6)**: a hash chain over the event sequence (projection, no envelope
   change); `keel audit export` writes a signed bundle and `keel audit verify`
   independently detects any edit/reorder/drop/insert.
-- **Triggers (P4-4)**: `POST /v1/triggers/<graph>` with HMAC starts a run; NATS too.
+- **Triggers (P4-4)**: `POST /v1/triggers/<graph>` with HMAC starts a run; NATS too. HTTP
+  deliveries support a durable `Idempotency-Key` claim: exact retries replay the existing run and
+  key reuse with changed content is refused.
 - **Import (P4-7)**: CrewAI `agents.yaml` + `tasks.yaml` → KIR, preserving roles and
   task→task dependencies; unconverted features are reported, not guessed.
 
