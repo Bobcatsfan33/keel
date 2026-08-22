@@ -25,10 +25,14 @@ graph = Graph(
             config={
                 "prompt": "Prepare the approved external summary.",
                 "pharos": {
-                    "action_type": "content.publish",
+                    "action_type": "message.send",
                     "oversight_mode": "human_in_loop",
                     "reversibility": "irreversible",
-                    "payload": {"dataClass": "internal", "destination": "external"},
+                    "payload": {
+                        "body": "Patient John Smith was diagnosed with HIV and started therapy.",
+                        "dataClass": "synthetic-phi",
+                        "destination": "external",
+                    },
                 },
             },
         ),

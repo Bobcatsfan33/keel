@@ -76,7 +76,7 @@ export PHAROS_API_KEY=pk_...
 export PHAROS_TENANT_ID=acme
 
 keel run --mock examples/pharos_governed.py --run-id governed-demo
-# If Pharos escalates: review in Pharos, then run the same durable continuation:
+# The example's synthetic sensitive publication escalates. Approve it in Pharos, then:
 keel resume governed-demo --mock
 ```
 
