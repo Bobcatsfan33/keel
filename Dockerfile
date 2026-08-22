@@ -17,6 +17,7 @@ RUN apt-get update \
     && apt-get upgrade -y \
     && groupadd --gid 65532 nonroot \
     && useradd --uid 65532 --gid 65532 --no-create-home --shell /usr/sbin/nologin nonroot \
+    && python -m pip uninstall -y pip setuptools wheel jaraco.context \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=builder /install /usr/local
 COPY --from=builder /build/examples /app/examples
