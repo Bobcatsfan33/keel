@@ -138,7 +138,7 @@ class BudgetInterceptor:
     def __init__(self, budgeter: Budgeter) -> None:
         self._b = budgeter
 
-    async def before_step(self, ctx: RunContext, node: Node) -> None:
+    async def before_step(self, ctx: RunContext, node: Node) -> Node | None:
         scope = ctx.scope_for(node.id)
         for w in self._b.new_warnings(scope):
             await ctx.emit(EventType.BUDGET_WARNING, node_id=node.id,
@@ -146,6 +146,7 @@ class BudgetInterceptor:
         breach = self._b.would_breach(scope, 0.0, 0)
         if breach is not None:
             await self._act(ctx, node, breach)
+        return None
 
     async def after_step(self, ctx: RunContext, node: Node, cost_usd: float,
                          tokens_in: int, tokens_out: int) -> None:

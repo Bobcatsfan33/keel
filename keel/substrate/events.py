@@ -35,6 +35,10 @@ class EventType(str, Enum):
     GATE_REJECTED = "gate.rejected"
     GATE_EXPIRED = "gate.expired"
     POLICY_VIOLATION = "policy.violation"
+    GOVERNANCE_REQUESTED = "governance.requested"
+    GOVERNANCE_DECIDED = "governance.decided"
+    GOVERNANCE_ESCALATED = "governance.escalated"
+    GOVERNANCE_UNAVAILABLE = "governance.unavailable"
 
 
 class TokenUsage(BaseModel):

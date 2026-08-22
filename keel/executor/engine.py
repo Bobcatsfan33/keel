@@ -104,7 +104,7 @@ class StepInterceptor(Protocol):
     spend limits without the executor (L2) importing it. ``before_step`` may raise
     ``GatePaused`` to park the run or ``FatalError`` to kill it."""
 
-    async def before_step(self, ctx: RunContext, node: Node) -> None: ...
+    async def before_step(self, ctx: RunContext, node: Node) -> Node | None: ...
     async def after_step(self, ctx: RunContext, node: Node, cost_usd: float,
                          tokens_in: int, tokens_out: int) -> None: ...
 
@@ -155,7 +155,11 @@ class Executor:
         # Cross-cutting gate (budget, policy) BEFORE any work is scheduled.
         try:
             for interceptor in self._interceptors:
-                await interceptor.before_step(ctx, node)
+                replacement = await interceptor.before_step(ctx, node)
+                if replacement is not None:
+                    if replacement.id != node.id or replacement.type != node.type:
+                        raise FatalError("an interceptor cannot change a step's id or type")
+                    node = replacement
         except GatePaused:
             return  # status already set to paused by the interceptor
         except FatalError as err:

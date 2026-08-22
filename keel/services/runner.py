@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from ..executor.effects import EffectLedger
-from ..executor.engine import Executor, RunContext
+from ..executor.engine import Executor, RunContext, StepInterceptor
 from ..executor.state import RunState
 from ..kir.schema import Graph
 from ..substrate.catalog import MemoryRunCatalog, RunCatalog, RunInfo, SqliteRunCatalog
@@ -39,6 +39,7 @@ from .model.handlers import Completer
 from .model.port import ModelPort
 from .model.router import Router
 from .nodes import default_handlers
+from .pharos import PharosConfig, PharosGovernance
 from .scheduler import Scheduler
 from .tools.gateway import ToolGateway
 
@@ -62,6 +63,7 @@ class Runner:
     listeners: list[EventListener] | None = None
     tenant: str | None = None
     tenant_budget: Budget | None = None
+    governance: PharosGovernance | None = None
     _owns: bool = True
 
     @classmethod
@@ -81,6 +83,7 @@ class Runner:
         listeners: list[EventListener] | None = None,
         tenant: str | None = None,
         tenant_budget: Budget | None = None,
+        pharos: PharosConfig | None = None,
         price_table: Any = None,
         seed: int = 0,
         clock: Clock | None = None,
@@ -117,6 +120,7 @@ class Runner:
             listeners=listeners,
             tenant=tenant,
             tenant_budget=tenant_budget,
+            governance=PharosGovernance(pharos) if pharos is not None else None,
         )
 
     def _new_bus(self) -> TraceBus:
@@ -208,9 +212,12 @@ class Runner:
             ledger=EffectLedger([], self.blobs),
         )  # fresh run: nothing to replay
         try:
-            final = await Executor(
-                self.store, bus, self.blobs, self.handlers, [BudgetInterceptor(budgeter)]
-            ).run(graph, ctx)
+            interceptors: list[StepInterceptor] = [BudgetInterceptor(budgeter)]
+            if self.governance is not None:
+                interceptors.append(self.governance)
+            final = await Executor(self.store, bus, self.blobs, self.handlers, interceptors).run(
+                graph, ctx
+            )
         finally:
             await bus.flush()
             await bus.close()
@@ -242,9 +249,12 @@ class Runner:
             ledger=EffectLedger(events, self.blobs),
         )  # replay committed effects
         try:
-            final = await Executor(
-                self.store, bus, self.blobs, self.handlers, [BudgetInterceptor(budgeter)]
-            ).resume(graph, ctx)
+            interceptors: list[StepInterceptor] = [BudgetInterceptor(budgeter)]
+            if self.governance is not None:
+                interceptors.append(self.governance)
+            final = await Executor(self.store, bus, self.blobs, self.handlers, interceptors).resume(
+                graph, ctx
+            )
         finally:
             await bus.flush()
             await bus.close()
@@ -278,6 +288,8 @@ class Runner:
     async def close(self) -> None:
         if not self._owns:
             return
+        if self.governance is not None:
+            await self.governance.close()
         if isinstance(self.store, SqliteEventStore):
             await self.store.close()
         if isinstance(self.catalog, SqliteRunCatalog):

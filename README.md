@@ -62,6 +62,28 @@ Supporting features — explicit per-run **budgets**, **OTel** GenAI export, an
 **out-of-process tool sandbox**, **policy + RBAC**, and a **hash-chained audit
 log** — exist because a runtime in the execution path needs them, not as headliners.
 
+## Governed execution with Pharos
+
+[Pharos](https://github.com/Bobcatsfan33/Pharos) is the governance and sealed-evidence
+plane built into Keel's durable step boundary. Enable it once and every runnable step is
+authorized before `step.started`; allow/modify continues, block fails without executing,
+and escalation parks the run until a human decision is available. A stable action key and
+resume claim make the whole path crash-safe.
+
+```bash
+export PHAROS_URL=http://localhost:4000
+export PHAROS_API_KEY=pk_...
+export PHAROS_TENANT_ID=acme
+
+keel run --mock examples/pharos_governed.py --run-id governed-demo
+# If Pharos escalates: review in Pharos, then run the same durable continuation:
+keel resume governed-demo --mock
+```
+
+Pharos seals the authorization; Keel appends its evidence binding directly before the
+step lifecycle, joining the verdict to the eventual execution outcome in one ordered log.
+The integration is fail-closed by default. See [the full contract and setup](docs/PHAROS.md).
+
 ## How it works
 
 ```

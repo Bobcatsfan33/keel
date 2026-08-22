@@ -25,6 +25,7 @@ from typing import Any, Optional, NoReturn
 
 from .kir.schema import Graph
 from .services.runner import Runner
+from .services.pharos import PharosConfig
 from .services.model.handlers import MockModelPort
 from .services.model.pricing import PriceTable
 
@@ -76,7 +77,35 @@ def _build_model(args: argparse.Namespace) -> Any:
 
 
 async def _runner(args: argparse.Namespace, model: Optional[Any] = None) -> Runner:
-    return await Runner.open(db_path=args.db, blob_dir=args.blobs, model=model)
+    return await Runner.open(
+        db_path=args.db,
+        blob_dir=args.blobs,
+        model=model,
+        pharos=_build_pharos(args),
+    )
+
+
+def _build_pharos(args: argparse.Namespace) -> PharosConfig | None:
+    url = getattr(args, "pharos_url", None)
+    key = getattr(args, "pharos_api_key", None)
+    tenant = getattr(args, "pharos_tenant", None)
+    if not any((url, key, tenant)):
+        return None
+    if not all((url, key, tenant)):
+        _die(
+            "Pharos governance requires --pharos-url, --pharos-api-key, and "
+            "--pharos-tenant (or their PHAROS_* environment variables)"
+        )
+    assert isinstance(url, str) and isinstance(key, str) and isinstance(tenant, str)
+    return PharosConfig(
+        base_url=url,
+        api_key=key,
+        tenant_id=tenant,
+        agent_id=getattr(args, "pharos_agent_id", "keel-runtime"),
+        deadline_ms=getattr(args, "pharos_deadline_ms", 800),
+        max_retries=getattr(args, "pharos_max_retries", 2),
+        failure_mode=getattr(args, "pharos_failure_mode", "fail_closed"),
+    )
 
 
 # --------------------------------------------------------------------------- #
@@ -431,6 +460,30 @@ def _add_store_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--blobs", default=_default_blobs())
 
 
+def _add_pharos_args(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--pharos-url", default=os.environ.get("PHAROS_URL"))
+    p.add_argument("--pharos-api-key", default=os.environ.get("PHAROS_API_KEY"))
+    p.add_argument("--pharos-tenant", default=os.environ.get("PHAROS_TENANT_ID"))
+    p.add_argument(
+        "--pharos-agent-id", default=os.environ.get("PHAROS_AGENT_ID", "keel-runtime")
+    )
+    p.add_argument(
+        "--pharos-deadline-ms",
+        type=int,
+        default=int(os.environ.get("PHAROS_DEADLINE_MS", "800")),
+    )
+    p.add_argument(
+        "--pharos-max-retries",
+        type=int,
+        default=int(os.environ.get("PHAROS_MAX_RETRIES", "2")),
+    )
+    p.add_argument(
+        "--pharos-failure-mode",
+        choices=["fail_closed", "fail_open"],
+        default=os.environ.get("PHAROS_FAILURE_MODE", "fail_closed"),
+    )
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="keel", description="KEEL agent runtime")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -443,6 +496,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--mock-reply", dest="mock_reply", default=None)
     p_run.add_argument("--quiet", action="store_true")
     _add_store_args(p_run)
+    _add_pharos_args(p_run)
     p_run.set_defaults(func=cmd_run, _async=True)
 
     p_ls = sub.add_parser("ls", help="list recorded runs")
@@ -461,6 +515,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_res.add_argument("--mock", action="store_true")
     p_res.add_argument("--quiet", action="store_true")
     _add_store_args(p_res)
+    _add_pharos_args(p_res)
     p_res.set_defaults(func=cmd_resume, _async=True)
 
     p_app = sub.add_parser("approve", help="approve/reject a human gate")
@@ -473,6 +528,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_app.add_argument("--mock", action="store_true")
     p_app.add_argument("--quiet", action="store_true")
     _add_store_args(p_app)
+    _add_pharos_args(p_app)
     p_app.set_defaults(func=cmd_approve, _async=True)
 
     p_rep = sub.add_parser("replay", help="recorded byte-identical or patched replay")
